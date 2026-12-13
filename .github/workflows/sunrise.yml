@@ -1,0 +1,50 @@
+name: Sunrise · 给我一场日出
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['film/**']
+permissions:
+  contents: read
+concurrency:
+  group: sunrise-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install renderer dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-noto-cjk fonts-dejavu-core python3-pil python3-numpy
+      - name: Render original picture and stereo score
+        run: /usr/bin/python3 film/render.py
+      - name: Check streams and decode every frame
+        run: |
+          ffprobe -hide_banner out/Sunrise.mp4
+          ffmpeg -v error -xerror -i out/Sunrise.mp4 -map 0:v -map 0:a -f null -
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Sunrise
+          path: out/
+          if-no-files-found: error
+          compression-level: 0
+  deliver:
+    needs: render
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Sunrise
+          path: out
+      - name: Publish the verified MP4 and poster
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "sunrise-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}" out/Sunrise.mp4 out/Poster.jpg --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title '给我一场日出 · ChatGPT' --notes 'Original motion film • 1080p • Stereo. 下载下方 Sunrise.mp4 观看。'
